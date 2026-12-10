@@ -1,0 +1,85 @@
+"""
+PART 4 - ALGORITHM PICKERS
+==========================
+What this part does:
+    Defines one tiny "picker" function per scheduling algorithm. A picker's
+    only job is:
+
+        "Given the list of processes waiting in ONE queue (the ready list),
+         which process should get the CPU next?"
+
+    The pickers do NOT run anything and do NOT move the clock. They only
+    choose. The simulation (Part 5) calls the right picker for whichever queue
+    it is currently serving.
+
+How the selection works:
+    min(ready, key=lambda p: (a, b, c)) returns the process with the smallest
+    tuple. Python compares tuples left to right, so the FIRST value is the main
+    rule and the next values are TIE-BREAKERS:
+
+        1st value  -> the actual rule of the algorithm
+        'at'       -> if tied, the one that arrived earlier goes first
+        'no'       -> if still tied, the lower process number goes first
+                      (this makes the result predictable and repeatable)
+
+Used by:  Part 5 (simulation) through the PICKERS dictionary
+Needs:    Part 1 (algorithm names)
+"""
+
+from part1_setup_constants import FCFS, SJF, SRTF, NPP, PP, ROUND_ROBIN
+
+
+# ---------------------------------------------------------------------------
+# FCFS - First Come First Serve
+# Rule: whoever ARRIVED first goes first.
+# ---------------------------------------------------------------------------
+def pick_fcfs(ready):
+    return min(ready, key=lambda p: (p['at'], p['no']))
+
+
+# ---------------------------------------------------------------------------
+# SJF - Shortest Job First (non-preemptive)
+# Rule: the smallest ORIGINAL burst time ('bt') goes first.
+# ---------------------------------------------------------------------------
+def pick_sjf(ready):
+    return min(ready, key=lambda p: (p['bt'], p['at'], p['no']))
+
+
+# ---------------------------------------------------------------------------
+# SRTF - Shortest Remaining Time First (preemptive version of SJF)
+# Rule: the smallest REMAINING time ('left') goes first. Using 'left' instead
+# of 'bt' is the only difference from SJF - a half-finished process counts as
+# shorter than its full burst time.
+# ---------------------------------------------------------------------------
+def pick_srtf(ready):
+    return min(ready, key=lambda p: (p['left'], p['at'], p['no']))
+
+
+# ---------------------------------------------------------------------------
+# NPP and PP - Non-Preemptive / Preemptive Priority
+# Rule: the SMALLEST priority number = the HIGHEST priority, goes first.
+# NPP and PP share one picker. They differ only in WHEN the simulation is
+# allowed to interrupt the running process (see PREEMPTIVE / NON_PREEMPTIVE
+# in Part 1 and the 'limit' logic in Part 5).
+# ---------------------------------------------------------------------------
+def pick_priority(ready):
+    return min(ready, key=lambda p: (p['pri'], p['at'], p['no']))
+
+
+# ---------------------------------------------------------------------------
+# Round Robin
+# Rule: take the process at the FRONT of the list. The simulation moves a
+# process to the back of the list after its quantum is used up, so the list
+# order itself is the "turn order".
+# ---------------------------------------------------------------------------
+def pick_rr(ready):
+    return ready[0]
+
+
+# ---------------------------------------------------------------------------
+# Lookup table: algorithm name -> its picker function
+# The simulation can then simply write PICKERS[algo_name](ready_list) instead
+# of a long if / elif chain.
+# ---------------------------------------------------------------------------
+PICKERS = {FCFS: pick_fcfs, SJF: pick_sjf, SRTF: pick_srtf,
+           NPP: pick_priority, PP: pick_priority, ROUND_ROBIN: pick_rr}

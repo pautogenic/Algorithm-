@@ -1,0 +1,86 @@
+"""
+PART 3 - QUANTUM AND PROCESS INPUT
+==================================
+What this part does:
+    1. get_quanta()     - for every queue that uses Round Robin, asks for the
+                          time quantum (how long a process may run before it
+                          must give the CPU to the next one).
+    2. get_processes()  - asks, for each process, its arrival time, burst time
+                          and queue level. A priority number is asked ONLY if
+                          that process sits in a queue using NPP or PP.
+
+Result of this part:
+    A list of process dictionaries, one per process, for example:
+        {'no': 1, 'pid': 'P1', 'at': 0, 'bt': 5, 'queue': 2, 'pri': None, 'left': 5}
+
+    Meaning of each key:
+        no     - process number (1, 2, 3 ...) used to break ties in sorting
+        pid    - the label shown in the table and Gantt chart ("P1")
+        at     - arrival time
+        bt     - burst time (total CPU time needed, never changes)
+        queue  - the queue level the process belongs to
+        pri    - priority number (None when its queue does not use priority)
+        left   - REMAINING burst time; starts equal to bt and shrinks as the
+                 process runs. When it reaches 0 the process is finished.
+    Part 5 later adds three more keys to each process:
+        et (end time), tt (turnaround time), wt (waiting time).
+
+Used by:  Part 7 (main loop)
+Needs:    Part 1 (limits, ROUND_ROBIN, USES_PRIORITY) and Part 2 (get_int)
+"""
+
+from part1_setup_constants import (
+    MIN_QUANTUM, MAX_QUANTUM, MIN_ARRIVAL, MAX_ARRIVAL, MIN_BURST, MAX_BURST,
+    MIN_PRIORITY, MAX_PRIORITY, ROUND_ROBIN, USES_PRIORITY)
+from part2_input_validation_queue_setup import get_int
+
+
+# ---------------------------------------------------------------------------
+# Time quantum for Round Robin queues
+# ---------------------------------------------------------------------------
+def get_quanta(queues):
+    """Ask for a time quantum, but only for queues that use Round Robin.
+
+    The queue dictionaries are changed in place (q['quantum'] gets a number),
+    so this function does not need to return anything.
+    """
+    for q in queues:
+        if q['algo'] == ROUND_ROBIN:
+            print(f'\nQueue Level {q["level"]} ({q["algo"]})')
+            q['quantum'] = get_int(
+                '  Time Quantum: ',
+                minimum=MIN_QUANTUM, maximum=MAX_QUANTUM)
+
+
+# ---------------------------------------------------------------------------
+# Process details
+# ---------------------------------------------------------------------------
+def get_processes(count, queues):
+    """Read arrival, burst, queue level (and priority if needed) per process."""
+    queue_count = len(queues)
+    processes = []
+
+    for no in range(1, count + 1):               # P1, P2, ... P<count>
+        print()
+        at = get_int(f'Arrival time for process P{no}: ',
+                     minimum=MIN_ARRIVAL, maximum=MAX_ARRIVAL)
+        bt = get_int(f'Burst time for process P{no}: ',
+                     minimum=MIN_BURST, maximum=MAX_BURST)
+        # The queue level can only be one of the levels that actually exist.
+        queue = get_int(f'Queue level for process P{no}: ',
+                        minimum=1, maximum=queue_count)
+
+        # Priority is asked only when the chosen queue's algorithm needs it.
+        # queues[queue - 1] converts the level (1..n) into a list index (0..n-1).
+        priority = None
+        if queues[queue - 1]['algo'] in USES_PRIORITY:
+            priority = get_int(
+                f'Priority number for process P{no}: ',
+                minimum=MIN_PRIORITY, maximum=MAX_PRIORITY)
+
+        processes.append({
+            'no': no, 'pid': f'P{no}', 'at': at, 'bt': bt,
+            'queue': queue, 'pri': priority,
+            'left': bt,                           # nothing has run yet -> all time remains
+        })
+    return processes

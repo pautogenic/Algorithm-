@@ -1,0 +1,105 @@
+"""
+PART 2 - INPUT VALIDATION AND QUEUE SETUP
+=========================================
+What this part does:
+    1. get_int()           - a safe "ask for a whole number" function. It keeps
+                             asking until the user types a valid number inside
+                             the allowed range. Every number the program reads
+                             goes through this one function.
+    2. get_queue_count()   - asks how many queue levels to create.
+    3. get_queues()        - shows the algorithm menu and asks which algorithm
+                             each queue level will use.
+    4. get_process_count() - asks how many processes will be scheduled.
+
+Result of this part:
+    A list of queue dictionaries, for example:
+        [{'level': 1, 'algo': 'Round Robin', 'quantum': None},
+         {'level': 2, 'algo': 'First Come First Serve', 'quantum': None}]
+    The 'quantum' stays None for now; Part 3 fills it in for Round Robin queues.
+
+Used by:  Part 3 (get_int) and Part 7 (main loop)
+Needs:    Part 1 (limits and the algorithm list)
+"""
+
+from part1_setup_constants import (
+    MIN_QUEUES, MAX_QUEUES, MIN_PROCESSES, MAX_PROCESSES, ALGORITHMS)
+
+
+# ---------------------------------------------------------------------------
+# Safe integer input
+# ---------------------------------------------------------------------------
+def get_int(prompt, minimum=0, maximum=None):
+    """Ask until the user enters a whole number between minimum and maximum.
+
+    maximum=None means there is no upper limit.
+    Rejected inputs (and why):
+        - empty text, letters, spaces inside, decimals like "3.5" -> not all digits
+        - negative numbers like "-2"       -> the '-' is not a digit
+        - non-ASCII digits (e.g. Arabic-Indic numerals) -> isascii() is False
+        - numbers outside the allowed range -> fails the min / max check
+    """
+    while True:                       # loop forever until we RETURN a valid value
+        text = input(prompt).strip()  # strip() removes accidental spaces/newlines
+
+        # isdigit() alone accepts some special unicode characters (like "²"),
+        # so isascii() is checked as well to allow only plain 0-9.
+        if text.isascii() and text.isdigit():
+            try:
+                value = int(text)
+            except ValueError:
+                # Safety net: if int() still refuses the text, treat it as invalid.
+                value = None
+
+            # Accept only if it is within the limits.
+            # "maximum is None or value <= maximum" = no limit, or under the limit.
+            if value is not None and value >= minimum and (maximum is None or value <= maximum):
+                return value
+
+        # Reached when ANY check above failed -> ask again.
+        print('  Invalid input.')
+
+
+# ---------------------------------------------------------------------------
+# Number of queue levels
+# ---------------------------------------------------------------------------
+def get_queue_count():
+    """Ask how many queue levels there will be (limits come from Part 1)."""
+    return get_int(
+        'Enter Number of Queue Levels: ',
+        minimum=MIN_QUEUES, maximum=MAX_QUEUES)
+
+
+# ---------------------------------------------------------------------------
+# Choosing the algorithm of each queue
+# ---------------------------------------------------------------------------
+def get_queues(queue_count):
+    """Show the algorithm menu, then let the user pick one per queue level.
+
+    Level 1 is the HIGHEST priority queue, the last level is the lowest.
+    (The simulation in Part 5 always serves the lowest level number first.)
+    """
+    # Print the numbered menu: [1] First Come First Serve ... [6] Round Robin
+    print('\nAlgorithms:')
+    for no, name in enumerate(ALGORITHMS, 1):    # enumerate(..., 1) starts counting at 1
+        print(f'  [{no}] {name}')
+
+    queues = []
+    for level in range(1, queue_count + 1):
+        print(f'\nQueue Level {level}')
+        choice = get_int('  Algorithm: ', minimum=1, maximum=len(ALGORITHMS))
+        queues.append({
+            'level': level,                      # 1 = highest priority queue
+            'algo': ALGORITHMS[choice - 1],      # menu number 1..6 -> list index 0..5
+            'quantum': None,                     # filled in by Part 3 (Round Robin only)
+        })
+    return queues
+
+
+# ---------------------------------------------------------------------------
+# Number of processes
+# ---------------------------------------------------------------------------
+def get_process_count():
+    """Ask how many processes will be scheduled (limits come from Part 1)."""
+    return get_int(
+        '\nEnter Number of Processes: ',
+        minimum=MIN_PROCESSES, maximum=MAX_PROCESSES)

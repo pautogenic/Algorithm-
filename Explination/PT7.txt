@@ -1,0 +1,120 @@
+"""
+PART 7 - OUTPUTS AND MAIN LOOP   (RUN THIS FILE)
+================================
+What this part does:
+    1. print_table()   - prints the results table (AT, BT, Queue, Pri, ET, TT, WT)
+    2. print_stats()   - prints CPU utilization, average turnaround time (ATT)
+                         and average waiting time (AWT)
+    3. clear_screen()  - clears the console between runs
+    4. main()          - the program flow: ask for inputs -> simulate -> print
+                         results -> wait -> start again
+
+THIS IS THE FILE YOU EXECUTE:
+    python part7_outputs_main_loop.py
+(Part 1 to Part 6 must be in the same folder. They are imported, not run.)
+
+Formulas used:
+    Turnaround Time (TT) = End Time (ET) - Arrival Time (AT)
+    Waiting Time (WT)    = Turnaround Time (TT) - Burst Time (BT)
+    CPU Utilization      = total burst time / total elapsed time x 100
+    ATT = average of all TT        AWT = average of all WT
+
+Needs:    Part 1, 2, 3, 5 and 6
+"""
+
+from part1_setup_constants import ALGORITHM, USES_PRIORITY
+from part2_input_validation_queue_setup import (
+    get_queue_count, get_queues, get_process_count)
+from part3_quantum_process_input import get_quanta, get_processes
+from part5_simulation import run
+from part6_gantt_chart import print_gantt
+
+
+# ---------------------------------------------------------------------------
+# Results table
+# ---------------------------------------------------------------------------
+def print_table(processes, show_priority):
+    """Print one row per process. The 'Pri' column appears only when at least
+    one queue uses a priority algorithm (show_priority is True)."""
+    headers = ['P', 'AT', 'BT', 'Queue']
+    keys = ['pid', 'at', 'bt', 'queue']      # dictionary keys matching the headers
+    if show_priority:
+        headers.append('Pri')
+        keys.append('pri')
+    headers += ['ET', 'TT', 'WT']
+    keys += ['et', 'tt', 'wt']
+
+    # Convert every value to text. A missing priority (None) is shown as '-'.
+    rows = [['-' if p[k] is None else str(p[k]) for k in keys] for p in processes]
+
+    # Column width = longest text in that column (header or any value) + 2 spaces,
+    # so the columns stay aligned whatever the numbers are.
+    widths = [max([len(h)] + [len(r[c]) for r in rows]) + 2
+              for c, h in enumerate(headers)]
+
+    print()
+    print(''.join(h.ljust(w) for h, w in zip(headers, widths)))
+    for r in rows:
+        print(''.join(v.ljust(w) for v, w in zip(r, widths)))
+
+
+# ---------------------------------------------------------------------------
+# Summary statistics
+# ---------------------------------------------------------------------------
+def print_stats(processes, timeline):
+    n = len(processes)
+    total_burst = sum(p['bt'] for p in processes)   # time the CPU was really busy
+    total_time = timeline[-1][2]                     # end of the last block = total time
+    # Idle gaps count inside total_time, so they lower the utilization.
+    print(f'CPU Utilization              : {total_burst / total_time * 100:.2f}%')
+    print(f'Average Turnaround Time (ATT): {sum(p["tt"] for p in processes) / n:.2f} ms')
+    print(f'Average Waiting Time (AWT)   : {sum(p["wt"] for p in processes) / n:.2f} ms')
+
+
+# ---------------------------------------------------------------------------
+# Clearing the screen
+# ---------------------------------------------------------------------------
+def clear_screen():
+    # ANSI escape codes: \033[2J clears the screen, \033[3J clears the scroll-back,
+    # \033[H moves the cursor to the top-left. end='' avoids an extra new line.
+    print('\033[2J\033[3J\033[H', end='')
+
+
+# ---------------------------------------------------------------------------
+# Main program
+# ---------------------------------------------------------------------------
+def main():
+    while True:                      # one loop = one complete run of the scheduler
+        clear_screen()
+        print('-------------------------------------------------')
+        print(f'- {ALGORITHM} SCHEDULING -')
+        print('-------------------------------------------------')
+
+        # --- Inputs (the order matters: the quantum questions come after the
+        #     process count, and the priority question depends on the queues) ---
+        queue_count = get_queue_count()           # Part 2: how many queue levels
+        queues = get_queues(queue_count)          # Part 2: algorithm of each level
+        count = get_process_count()               # Part 2: how many processes
+        get_quanta(queues)                        # Part 3: quantum for RR queues
+        processes = get_processes(count, queues)  # Part 3: AT, BT, queue, priority
+
+        # --- Simulation ---
+        timeline = run(processes, queues)         # Part 5: fills et / tt / wt too
+        show_priority = any(q['algo'] in USES_PRIORITY for q in queues)
+
+        # --- Outputs ---
+        print_table(processes, show_priority)
+        print_gantt(timeline)                     # Part 6
+        print_stats(processes, timeline)
+
+        print()
+        input('Press Enter to run again (Ctrl+C to exit)...')
+
+
+if __name__ == '__main__':
+    # Ctrl+C (KeyboardInterrupt) or end of input (EOFError) exits politely
+    # instead of showing a long error message.
+    try:
+        main()
+    except (EOFError, KeyboardInterrupt):
+        print('\nExiting.')

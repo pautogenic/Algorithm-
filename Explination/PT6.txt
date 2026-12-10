@@ -1,0 +1,120 @@
+"""
+PART 6 - GANTT CHART
+====================
+What this part does:
+    Turns the timeline from Part 5 into a text Gantt chart. Each row of the
+    chart has THREE lines:
+
+         P1  P2   IDLE   P1
+        |---|----|++++++|---|      <- bar: '-' = process running, '+' = idle
+        0   3    7      13  16      <- axis: the clock time at each block edge
+
+    If the chart is wider than CHART_WIDTH (Part 1), it is wrapped into several
+    rows so it still fits in the console window.
+
+    Every block is one (label, start, end) tuple from the timeline.
+
+Functions:
+    block_width()  - how many characters wide one block must be drawn
+    split_rows()   - cuts the timeline into rows that fit CHART_WIDTH
+    render_row()   - builds the 3 text lines (names, bar, axis) of one row
+    print_gantt()  - prints the whole chart
+
+Used by:  Part 7 (main loop)
+Needs:    Part 1 (CHART_WIDTH)
+"""
+
+from part1_setup_constants import CHART_WIDTH
+
+
+# ---------------------------------------------------------------------------
+# Width of one block
+# ---------------------------------------------------------------------------
+def block_width(label, start, end):
+    """Number of characters needed to draw this block.
+
+    Start with the real duration (1 character per ms), then widen it if the
+    text would not fit:
+        - a process block must be at least as wide as its name ("P12" = 3),
+        - every block must be at least as wide as its start time number, so
+          the time on the axis never overlaps the next one.
+    IDLE blocks have no name written inside, so the name rule is skipped.
+    """
+    width = end - start
+    if label != 'IDLE':
+        width = max(width, len(label))
+    return max(width, len(str(start)))
+
+
+# ---------------------------------------------------------------------------
+# Splitting a long chart into rows
+# ---------------------------------------------------------------------------
+def split_rows(timeline, max_width):
+    """Group the timeline blocks into rows no wider than max_width characters."""
+    rows, row, pos = [], [], 0      # rows = finished rows, row = row being built,
+                                    # pos = characters already used in this row
+    for label, start, end in timeline:
+        width = block_width(label, start, end)
+        # Space needed if this block is added: what is used so far + this block
+        # + 1 separator '|' + the width of the final time number printed after it.
+        needed = pos + width + 1 + len(str(end))
+        if row and needed > max_width:
+            # It would overflow: close the current row and start a new one.
+            # ("row and" ensures a row always has at least one block.)
+            rows.append(row)
+            row, pos = [], 0
+        row.append((label, start, end))
+        pos += width + 1            # +1 for the '|' separator
+    if row:
+        rows.append(row)            # don't forget the last, partly filled row
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# Drawing one row
+# ---------------------------------------------------------------------------
+def render_row(row):
+    """Return the three lines (names, bar, axis) for one row of blocks."""
+    names, bar = ' ', '|'           # names line starts with a space to line up with '|'
+    marks = []                      # (column, time) pairs for the axis line
+    pos = 0                         # current column
+
+    for label, start, end in row:
+        width = block_width(label, start, end)
+        idle = label == 'IDLE'
+
+        # Names line: process name centered in its block (nothing for IDLE).
+        names += ('' if idle else label).center(width) + ' '
+
+        # Bar line: '-' per ms for a process, '+' per ms for IDLE; if the block
+        # had to be widened, pad the extra width with spaces; close with '|'.
+        bar += ('+' if idle else '-') * (end - start) + ' ' * (width - (end - start)) + '|'
+
+        marks.append((pos, start))  # the block's start time goes under its left edge
+        pos += width + 1
+
+    marks.append((pos, row[-1][2])) # the last block's END time closes the axis
+
+    # Axis line: write each time number at its column. ljust(col) pads with
+    # spaces up to that column before appending the number.
+    axis = ''
+    for col, t in marks:
+        axis = axis.ljust(col) + str(t)
+
+    return names.rstrip(), bar, axis
+
+
+# ---------------------------------------------------------------------------
+# Printing the full chart
+# ---------------------------------------------------------------------------
+def print_gantt(timeline):
+    print('\nGantt Chart:\n')
+    for row in split_rows(timeline, CHART_WIDTH):
+        for line in render_row(row):
+            print(line)
+        print()                     # blank line between rows
+    # Extra blank lines when the chart contains idle time (keeps the output
+    # spacing the same as the original layout).
+    if any(label == 'IDLE' for label, _, _ in timeline):
+        print()
+        print()

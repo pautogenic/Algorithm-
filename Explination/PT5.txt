@@ -1,0 +1,168 @@
+"""
+PART 5 - SIMULATION
+===================
+What this part does:
+    This is the "brain" of the program. It pretends to run the CPU, one step
+    at a time, and records WHO used the CPU and WHEN. The record is called the
+    TIMELINE, a list of (label, start, end) blocks, for example:
+
+        [('IDLE', 0, 2), ('P1', 2, 5), ('P2', 5, 9), ('P1', 9, 11)]
+
+    Part 6 later turns this timeline into the Gantt chart.
+    As processes finish, this part also fills in each process's:
+        et = end time          (the clock when it finished)
+        tt = turnaround time   (et - at)
+        wt = waiting time      (tt - bt)
+
+THE RULES OF MULTI-LEVEL QUEUE SCHEDULING USED HERE
+    1. Queues have FIXED priority. Level 1 is served first. A lower level
+       (2, 3, ...) only gets the CPU when every higher level is empty.
+    2. A process that arrives in a HIGHER queue interrupts whatever is
+       running in a lower queue.
+    3. Inside a queue, that queue's own algorithm (Part 4) chooses the process.
+
+Used by:  Part 7 (main loop)
+Needs:    Part 1 (algorithm groups) and Part 4 (PICKERS)
+"""
+
+from part1_setup_constants import NON_PREEMPTIVE, PREEMPTIVE, ROUND_ROBIN
+from part4_algorithm_pickers import PICKERS
+
+
+# ---------------------------------------------------------------------------
+# Helper 1: add_segment - record a block on the timeline
+# ---------------------------------------------------------------------------
+def add_segment(timeline, label, start, end):
+    """Append (label, start, end) to the timeline.
+
+    If the previous block belongs to the SAME label and ends exactly where this
+    one starts, the two are merged into one longer block. Example: P1 runs 0-2
+    and then 2-5 -> one block 'P1' 0-5 (no pointless split in the chart).
+    """
+    if timeline and timeline[-1][0] == label and timeline[-1][2] == start:
+        timeline[-1] = (label, timeline[-1][1], end)   # extend the last block
+    else:
+        timeline.append((label, start, end))           # start a new block
+
+
+# ---------------------------------------------------------------------------
+# Helper 2: pick - choose the next process inside the chosen queue
+# ---------------------------------------------------------------------------
+def pick(ready, algo):
+    """Return the process of this queue that should run next."""
+    # Special case for NON-preemptive algorithms (FCFS, SJF, NPP):
+    # If a process was already started ('left' < 'bt') but was interrupted by a
+    # process from a higher queue, it must be the one to continue, because a
+    # non-preemptive process is supposed to finish once it has started.
+    # Without this check, the picker could choose a different process and
+    # break that rule.
+    if algo in NON_PREEMPTIVE:
+        for p in ready:
+            if p['left'] < p['bt']:
+                return p
+    # Otherwise use the algorithm's normal picker from Part 4.
+    return PICKERS[algo](ready)
+
+
+# ---------------------------------------------------------------------------
+# Helper 3: next_arrival - when could the running process be interrupted?
+# ---------------------------------------------------------------------------
+def next_arrival(incoming, i, max_level):
+    """Earliest arrival time among processes that have NOT arrived yet and
+    belong to queue levels 1..max_level. Returns None if there is none.
+
+    incoming[i:] = the processes still waiting to arrive (sorted by arrival).
+    """
+    times = [p['at'] for p in incoming[i:] if p['queue'] <= max_level]
+    return min(times) if times else None
+
+
+# ---------------------------------------------------------------------------
+# The main simulation loop
+# ---------------------------------------------------------------------------
+def run(processes, queues):
+    """Simulate the CPU and return the timeline (list of (label, start, end))."""
+
+    # Processes sorted by arrival time (ties: lower process number first).
+    # 'incoming' = processes that have not entered a ready queue yet.
+    incoming = sorted(processes, key=lambda p: (p['at'], p['no']))
+
+    # One ready list per queue level: {1: [...], 2: [...], ...}
+    ready = {q['level']: [] for q in queues}
+    # Quick lookups: which algorithm / quantum does each level use?
+    algo = {q['level']: q['algo'] for q in queues}
+    quantum = {q['level']: q['quantum'] for q in queues}
+
+    timeline = []
+    clock = i = 0           # clock = current time, i = index of next process to arrive
+    n = len(incoming)
+
+    def admit():
+        """Move every process whose arrival time has come into its ready queue."""
+        nonlocal i           # we change the outer variable i, not a new local one
+        while i < n and incoming[i]['at'] <= clock:
+            ready[incoming[i]['queue']].append(incoming[i])
+            i += 1
+
+    # Keep going while someone has yet to arrive OR someone is still waiting.
+    while i < n or any(ready.values()):
+        admit()
+
+        # ---- Step 1: find the highest-priority queue that has work ----------
+        # sorted(ready) gives the levels 1, 2, 3 ...; next(...) takes the first
+        # non-empty one, or None if all queues are empty.
+        level = next((lv for lv in sorted(ready) if ready[lv]), None)
+
+        # ---- Step 2: nothing is ready -> the CPU is IDLE until the next arrival
+        if level is None:
+            nxt = incoming[i]['at']
+            add_segment(timeline, 'IDLE', clock, nxt)
+            clock = nxt          # jump straight to the arrival time
+            continue             # go back to the top and admit the new process
+
+        # ---- Step 3: that queue's algorithm picks the process ---------------
+        p = pick(ready[level], algo[level])
+
+        # ---- Step 4: decide HOW LONG p may run before something can change --
+        # Start with "until it finishes".
+        run_time = p['left']
+
+        # Which new arrivals are allowed to interrupt p?
+        #   - preemptive algorithms (SRTF, PP): arrivals in its OWN level or higher
+        #   - everything else:                  only arrivals in HIGHER levels
+        # 'limit' is the lowest-priority level whose arrival matters.
+        limit = level if algo[level] in PREEMPTIVE else level - 1
+        stop = next_arrival(incoming, i, limit) if limit >= 1 else None
+        if stop is not None:
+            # Cut the run short so the clock stops exactly at that arrival.
+            run_time = min(run_time, stop - clock)
+
+        # Round Robin: it may also not run longer than its quantum.
+        used_quantum = False
+        if algo[level] == ROUND_ROBIN and quantum[level] <= run_time:
+            run_time = quantum[level]
+            used_quantum = True   # remember: the quantum ended this turn
+
+        # ---- Step 5: "run" the process for run_time -------------------------
+        start = clock
+        clock += run_time
+        p['left'] -= run_time
+        add_segment(timeline, p['pid'], start, clock)
+        admit()   # processes that arrived DURING this run join their queues now
+
+        # ---- Step 6: what happens to p afterwards? --------------------------
+        if p['left'] == 0:
+            # Finished: remove it and compute its results.
+            ready[level].remove(p)
+            p['et'] = clock                  # end time
+            p['tt'] = p['et'] - p['at']      # turnaround = end - arrival
+            p['wt'] = p['tt'] - p['bt']      # waiting = turnaround - burst
+        elif used_quantum:
+            # Round Robin quantum used up but not finished -> go to the BACK of
+            # its queue (after anything that arrived while it was running).
+            ready[level].remove(p)
+            ready[level].append(p)
+        # Otherwise p was interrupted by an arrival: it stays where it is in
+        # its queue, and the loop re-checks who should run now.
+
+    return timeline
